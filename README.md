@@ -96,7 +96,7 @@ A snapshot is captured on startup when data changed (or the 12-hour heartbeat is
 
 ## Grafana Cloud and OpenTelemetry
 
-See [observability/README.md](observability/README.md) for the full Grafana Cloud setup guide: create an access policy token (`metrics:write`, `logs:write`), configure the host (installer page or `config.json`), verify metrics and logs, import the three dashboards in `observability/dashboards/`, set up the staleness alert, optional Grafana MCP dashboard provisioning, and optional Infinity access to the raw history files.
+See [observability/README.md](observability/README.md) for the full Grafana Cloud setup guide: create an access policy token (`metrics:write`, `logs:write`), configure the host (installer page or `config.json`), verify metrics and logs, import the Overview dashboard in `observability/dashboards/supple-companion-overview.json`, set up the staleness alert, optional Grafana MCP dashboard provisioning, and optional Infinity access to the raw history files.
 
 The host sends OTLP/HTTP protobuf directly to the Grafana Cloud OTLP gateway. Metrics include per-character level, profession skill, talent points, checklist/crafting counts, currency, `supple.character.info` (one series per character including planned ones), roster counts, snapshot count, last snapshot timestamp and store revision. Logs include one structured record per snapshot plus mirrored host events. OTLP failures are written to `host.log` only and never affect store requests.
 

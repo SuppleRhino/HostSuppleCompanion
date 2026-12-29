@@ -216,13 +216,15 @@ How OTLP maps into Loki on Grafana Cloud:
 
 ### C3. Import the dashboards
 
-Three dashboard JSON files ship in `observability/dashboards/`, designed as a navigational set (start on Roster, drill into a character or the host; every dashboard links to the other two):
+One importable dashboard ships in `observability/dashboards/supple-companion-overview.json` (UID `supple-companion-overview`, title **Supple Companion - Overview**). It needs only the Prometheus data source (no Loki panels and no log noise) and is built as a one-screen visual overview:
 
-- `supple-companion-roster.json` (UID `supple-companion-roster`) - **home**. Roster created/planned counts, highest level, average checklist completion, snapshot freshness, roster growth, level bar gauge, faction split, a characters table (level sparkline, class, faction, status, checklist %, gold; click a name to open the character journey) and recent snapshots from Loki.
-- `supple-companion-character.json` (UID `supple-companion-character`) - **drill-down**. Character picker variable, hero stats (level, talent points, checklist %, gold), level progression, profession skills, talent points, checklist/crafting completion and gold over time.
-- `supple-companion-host.json` (UID `supple-companion-host`) - **ops**. Snapshot age with green/amber/red thresholds (link from the Roster freshness tile), snapshots stored, store revision, snapshot age and revision over time, snapshots-per-day cadence and snapshot records + host events from Loki.
+- **Hero row:** Characters (created/planned), Total gold with sparkline, Average level with sparkline, and Last snapshot age (green under 12h, amber 12-14h, red over 14h).
+- **Faction row:** Characters by faction donut, Character levels gradient bars coloured by faction (Alliance blue, Horde red, Skyborne violet), Gold by faction donut.
+- **Progress row:** radial gauges for Average level (0-60), Avg profession level (0-300) and Checklist completion %, plus Gold by character bars coloured by faction.
+- **Trends:** Gold over time by faction (stacked area) and Average level over time by faction.
+- **Details:** Average skill by profession bars, Checklist by character bars, Roster growth area, and a Characters table (character, status, class, faction, role, level, avg profession, checklist %, gold).
 
-If you run metrics only (`logsEnabled: false`), hide or remove the Loki panels on the Roster and Host dashboards; every Prometheus panel and the alert still work.
+The dashboard is metrics-only, so it works with `logsEnabled: false`. The alert rule and Loki log queries in Part C2 remain optional extras.
 
 To import each one:
 
@@ -346,10 +348,10 @@ Once the host is exporting data (Part B and C done), ask the agent to bootstrap/
 
 1. `list_datasources` -> find the stack's Prometheus and Loki data sources and note their UIDs.
 2. Find or create the folder `Supple Companion` (UID `supple-companion`).
-3. Apply the three dashboards `observability/dashboards/supple-companion-roster.json`, `supple-companion-character.json` and `supple-companion-host.json`: replace the `DS_PROMETHEUS` / `DS_LOKI` placeholders with the real data source objects, keep the stable UIDs (`supple-companion-roster`, `supple-companion-character`, `supple-companion-host`), save message = commit SHA. Verify dashboard links and the Character table data link (`var-character`) work in the created dashboards.
+3. Apply `observability/dashboards/supple-companion-overview.json`: replace the `DS_PROMETHEUS` placeholder with the real Prometheus data source object, keep UID `supple-companion-overview`, save message = commit SHA.
 4. Confirm the real metric names with `list_prometheus_metric_names` (regex `^supple_`) and `query_prometheus`; if a name differs from the table in C1, fix the repo JSON and re-push.
 5. Confirm logs with `query_loki_logs` for `{service_name="supple-companion-host"}` and `{service_name="supple-companion-host"} | event="snapshot"`.
-6. Run `run_panel_query` on every panel of all three dashboards over a real time range, and `get_panel_image` for a visual check. Fix any panel errors before reporting done.
+6. Run `run_panel_query` on every panel of the Overview dashboard over a real time range, and `get_panel_image` for a visual check. Fix any panel errors before reporting done.
 7. Read existing contact points with `alerting_manage_routing`, then create the staleness alert rule from C4 with `alerting_rules_write` in folder `supple-companion` (no-data state = Alerting). The agent must not create contact points or change notification policies without asking.
 8. Report the dashboard URLs and what is still manual (list below).
 
