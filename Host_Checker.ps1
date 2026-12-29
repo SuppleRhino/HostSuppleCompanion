@@ -3,7 +3,8 @@ param(
     [string]$HostUrl = "",
     [string]$Token = "",
     [int]$Port = 0,
-    [string]$HostDataDir = ""
+    [string]$HostDataDir = "",
+    [switch]$TestOtlp
 )
 
 $ErrorActionPreference = "Stop"
@@ -500,6 +501,84 @@ else {
     }
     else {
         Write-Fail "Store request failed at $targetBase/api/v1/store: $($store.Error)" "Check host.log and the service state."
+    }
+}
+
+if ($hostPresent -and $config) {
+    Write-Section "History and Grafana Cloud"
+    $historyEnabled = $true
+    if ($null -ne $config.history -and $null -ne $config.history.enabled) {
+        $historyEnabled = [bool]$config.history.enabled
+    }
+    if ($historyEnabled) {
+        $historyDir = Join-Path $HostDataDir "history"
+        if ($config.history -and $config.history.dir) { $historyDir = $config.history.dir }
+        $latestPath = Join-Path $historyDir "latest.json"
+        if (Test-Path $latestPath) {
+            try {
+                $latest = Get-Content $latestPath -Raw | ConvertFrom-Json
+                $captured = [datetimeoffset]::Parse($latest.capturedAt)
+                $age = [datetimeoffset]::UtcNow - $captured
+                $hours = [math]::Round($age.TotalHours, 1)
+                if ($age.TotalHours -le 13) {
+                    Write-Ok "Latest history snapshot is $hours h old (revision $($latest.revision), $($latest.reason))."
+                }
+                elseif ($age.TotalHours -le 26) {
+                    Write-Warn "Latest history snapshot is $hours h old (expected at least every 12 h)." "Check that the SuppleCompanionHost service is running and look at host.log."
+                }
+                else {
+                    Write-Fail "Latest history snapshot is $hours h old (expected at least every 12 h)." "Start the SuppleCompanionHost service or run supple-companion-host.exe snapshot."
+                }
+                Write-Info "History folder: $historyDir"
+            }
+            catch {
+                Write-Warn "latest.json could not be read: $($_.Exception.Message)" "Run supple-companion-host.exe snapshot to write a fresh history file."
+            }
+        }
+        else {
+            Write-Fail "No history snapshot found in $historyDir." "Run supple-companion-host.exe snapshot or restart the SuppleCompanionHost service."
+        }
+    }
+    else {
+        Write-Info "History is disabled in config.json."
+    }
+
+    if ($config.otlp -and $config.otlp.enabled) {
+        $missing = @()
+        if (-not $config.otlp.endpoint) { $missing += "endpoint" }
+        if (-not $config.otlp.instanceId) { $missing += "instanceId" }
+        if (-not $config.otlp.token) { $missing += "token" }
+        if ($missing.Count -gt 0) {
+            Write-Fail "OTLP is enabled but config.json is missing: $($missing -join ', ')." "Re-run the installer or add the missing OTLP values to config.json."
+        }
+        else {
+            Write-Ok "OTLP export is enabled -> $($config.otlp.endpoint)"
+            if ($TestOtlp) {
+                $hostExe = Join-Path $env:ProgramFiles "Supple Companion Host\supple-companion-host.exe"
+                if (-not (Test-Path $hostExe)) {
+                    $hostExe = Join-Path ${env:ProgramFiles(x86)} "Supple Companion Host\supple-companion-host.exe"
+                }
+                if (Test-Path $hostExe) {
+                    $testOutput = & $hostExe otlp-test 2>&1
+                    $testCode = $LASTEXITCODE
+                    if ($testCode -eq 0) {
+                        Write-Ok "OTLP connection test passed: $($testOutput -join '; ')"
+                    }
+                    else {
+                        Write-Fail "OTLP connection test failed: $($testOutput -join '; ')" "Fix the endpoint, instance ID, token or network as described, then run otlp-test again."
+                    }
+                }
+                else {
+                    Write-Fail "supple-companion-host.exe was not found in Program Files." "Reinstall the Supple Companion Host."
+                }
+            }
+            else {
+                Write-Info "Run Host_Checker.ps1 -TestOtlp to send a test log and metric to Grafana Cloud."
+            }
+        }
+    }
+    else {
+        Write-Info "OTLP export is disabled (local history only)."
     }
 }
 

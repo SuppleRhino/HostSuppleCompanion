@@ -1,6 +1,6 @@
 [package]
 name = "supple-companion-host"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2021"
 description = "HTTP host for shared Supple Companion app data on a local network"
 
@@ -8,11 +8,18 @@ description = "HTTP host for shared Supple Companion app data on a local network
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 if-addrs = "0.16"
+opentelemetry = { version = "0.33.1", features = ["logs", "metrics"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "metrics", "logs"] }
+opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "metrics", "logs"] }
 rand = "0.8"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 windows-service = "0.7"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 codegen-units = 1

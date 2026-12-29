@@ -1,22 +1,31 @@
+mod history;
+mod telemetry;
+
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::future::Future;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{SecondsFormat, Utc};
+use opentelemetry::logs::Severity;
 use rand::distributions::Alphanumeric;
 use rand::{thread_rng, Rng};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
+
+use history::{CapturePolicy, LastSnapshot};
+use telemetry::{Telemetry, TelemetryData};
 
 const SERVICE_NAME: &str = "SuppleCompanionHost";
 const SERVICE_DISPLAY: &str = "Supple Companion Host";
@@ -26,6 +35,62 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const BACKUP_KEEP: usize = 10;
 const LOG_MAX_BYTES: u64 = 1024 * 1024;
 const LOG_ROTATED_KEEP: usize = 2;
+const CAPTURE_TICK_SECONDS: u64 = 15;
+const DEFAULT_CHANGE_INTERVAL_MINUTES: u64 = 60;
+const DEFAULT_HEARTBEAT_HOURS: u64 = 12;
+const DEFAULT_METRICS_INTERVAL_SECONDS: u64 = 60;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryConfig {
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    pub change_interval_minutes: u64,
+    pub heartbeat_hours: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_token: Option<String>,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            dir: None,
+            change_interval_minutes: DEFAULT_CHANGE_INTERVAL_MINUTES,
+            heartbeat_hours: DEFAULT_HEARTBEAT_HOURS,
+            history_token: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OtlpConfig {
+    pub enabled: bool,
+    pub endpoint: String,
+    pub instance_id: String,
+    pub token: String,
+    pub metrics_enabled: bool,
+    pub logs_enabled: bool,
+    pub metrics_interval_seconds: u64,
+    pub environment: String,
+}
+
+impl Default for OtlpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: String::new(),
+            instance_id: String::new(),
+            token: String::new(),
+            metrics_enabled: true,
+            logs_enabled: true,
+            metrics_interval_seconds: DEFAULT_METRICS_INTERVAL_SECONDS,
+            environment: "home".to_string(),
+        }
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +99,10 @@ struct Config {
     port: u16,
     data_file: String,
     token: String,
+    #[serde(default)]
+    history: HistoryConfig,
+    #[serde(default)]
+    otlp: OtlpConfig,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,6 +130,20 @@ struct ImportBody {
 struct AppState {
     config: Config,
     store_lock: Mutex<()>,
+    telemetry: Arc<Telemetry>,
+    capture_notify: Notify,
+    shutdown: Notify,
+}
+
+fn history_dir(config: &Config) -> PathBuf {
+    config
+        .history
+        .dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| host_dir().join("history"))
 }
 
 fn host_dir() -> PathBuf {
@@ -129,11 +212,22 @@ fn append_log(path: &Path, entry: &str, max_bytes: u64, keep: usize) {
     }
 }
 
-fn log(line: &str) {
+fn log_with_level(severity: Severity, line: &str) {
     static LOG_LOCK: Mutex<()> = Mutex::new(());
     let entry = format!("[{}] {}\n", now_iso(), line);
-    let _guard = LOG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    append_log(&log_path(), &entry, LOG_MAX_BYTES, LOG_ROTATED_KEEP);
+    {
+        let _guard = LOG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        append_log(&log_path(), &entry, LOG_MAX_BYTES, LOG_ROTATED_KEEP);
+    }
+    telemetry::host_log(severity, "host", line);
+}
+
+fn log(line: &str) {
+    log_with_level(Severity::Info, line);
+}
+
+fn log_error(line: &str) {
+    log_with_level(Severity::Error, line);
 }
 
 fn new_token() -> String {
@@ -153,6 +247,12 @@ fn default_config() -> Config {
             .to_string_lossy()
             .into_owned(),
         token: new_token(),
+        history: HistoryConfig {
+            dir: Some(host_dir().join("history").to_string_lossy().into_owned()),
+            history_token: Some(new_token()),
+            ..HistoryConfig::default()
+        },
+        otlp: OtlpConfig::default(),
     }
 }
 
@@ -251,6 +351,31 @@ fn connection_text(config: &Config) -> String {
     lines.push(format!("Config: {}", config_path().display()));
     lines.push(format!("Data file: {}", config.data_file));
     lines.push(format!("Log file: {}", log_path().display()));
+    lines.push(format!("Host folder: {}", host_dir().display()));
+    if config.history.enabled {
+        lines.push(format!("History folder: {}", history_dir(config).display()));
+        let history_base = url_lines
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("http://127.0.0.1:{}", config.port));
+        lines.push(format!("History URL: {history_base}/api/v1/history"));
+        if let Some(token) = config
+            .history
+            .history_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+        {
+            lines.push(format!("History token (read-only): {token}"));
+        }
+    } else {
+        lines.push("History: disabled".to_string());
+    }
+    if config.otlp.enabled {
+        lines.push(format!("OTLP: enabled -> {}", config.otlp.endpoint.trim()));
+    } else {
+        lines.push("OTLP: disabled".to_string());
+    }
     lines.join("\r\n")
 }
 
@@ -385,6 +510,22 @@ fn authorized(headers: &HeaderMap, token: &str) -> bool {
     constant_time_eq(given.trim().as_bytes(), token.as_bytes())
 }
 
+fn history_authorized(headers: &HeaderMap, config: &Config) -> bool {
+    if authorized(headers, &config.token) {
+        return true;
+    }
+    match config
+        .history
+        .history_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
+        Some(token) => authorized(headers, token),
+        None => false,
+    }
+}
+
 fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
@@ -474,6 +615,8 @@ async fn put_store(
     if let Err(err) = write_store_atomic(path, &next) {
         return internal_error(err);
     }
+    state.telemetry.set_store_revision(next.revision);
+    state.capture_notify.notify_one();
     log(&format!("saved revision {}", next.revision));
     Json(next).into_response()
 }
@@ -554,25 +697,209 @@ async fn import_store(
     if let Err(err) = write_store_atomic(path, &next) {
         return internal_error(err);
     }
+    state.telemetry.set_store_revision(next.revision);
+    state.capture_notify.notify_one();
     log(&format!("imported revision {} with {} characters", next.revision, count));
     Json(next).into_response()
+}
+
+async fn get_history_index(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if !history_authorized(&headers, &state.config) {
+        return unauthorized();
+    }
+    Json(history::read_index(&history_dir(&state.config))).into_response()
+}
+
+async fn get_history_latest(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if !history_authorized(&headers, &state.config) {
+        return unauthorized();
+    }
+    match history::read_latest(&history_dir(&state.config)) {
+        Some(snapshot) => Json(snapshot).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "no_snapshots" }))).into_response(),
+    }
+}
+
+async fn get_history_month(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(month): AxumPath<String>,
+) -> Response {
+    if !history_authorized(&headers, &state.config) {
+        return unauthorized();
+    }
+    match history::read_month(&history_dir(&state.config), &month) {
+        Ok(Some(items)) => Json(items).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, Json(json!({ "error": "month_not_found" }))).into_response(),
+        Err(err) => internal_error(err),
+    }
+}
+
+fn app_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/v1/ping", get(ping))
+        .route("/api/v1/store", get(get_store).put(put_store))
+        .route("/api/v1/import", post(import_store))
+        .route("/api/v1/history/index", get(get_history_index))
+        .route("/api/v1/history/latest", get(get_history_latest))
+        .route("/api/v1/history/months/{month}", get(get_history_month))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(state)
+}
+
+fn load_store_locked(state: &AppState) -> Result<StoreFile, String> {
+    read_store(Path::new(&state.config.data_file))
+}
+
+fn capture_tick(state: &AppState, startup: bool) -> Result<Option<PathBuf>, String> {
+    let config = &state.config;
+    if !config.history.enabled && !config.otlp.enabled {
+        return Ok(None);
+    }
+    let dir = history_dir(config);
+    let _store_guard = state.store_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let store = load_store_locked(state)?;
+
+    let last_meta: Option<LastSnapshot> = if config.history.enabled {
+        history::read_latest(&dir)
+            .as_ref()
+            .and_then(history::parse_last_snapshot)
+    } else {
+        let data = state.telemetry.data();
+        let guard = data.lock().unwrap_or_else(|p| p.into_inner());
+        guard.snapshot.as_ref().and_then(history::parse_last_snapshot)
+    };
+
+    let policy = CapturePolicy {
+        change_interval_minutes: config.history.change_interval_minutes,
+        heartbeat_hours: config.history.heartbeat_hours,
+    };
+    let now = Utc::now();
+    let Some(decision) = history::decide_capture(
+        store.revision,
+        store.document.is_some(),
+        last_meta.as_ref(),
+        now,
+        &policy,
+        startup,
+    ) else {
+        state.telemetry.set_store_revision(store.revision);
+        return Ok(None);
+    };
+
+    let snapshot = history::build_snapshot(
+        store.document.as_ref(),
+        store.revision,
+        decision.reason,
+        decision.changed,
+        now,
+    );
+
+    let (snapshot_count, written_path) = if config.history.enabled {
+        let _capture_lock = history::acquire_lock(&dir)?;
+        let path = history::write_snapshot(&dir, &snapshot)?;
+        let index = history::read_index(&dir);
+        let count = index
+            .get("snapshotCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(1);
+        (count, Some(path))
+    } else {
+        let data = state.telemetry.data();
+        let count = {
+            let guard = data.lock().unwrap_or_else(|p| p.into_inner());
+            guard.snapshot_count.saturating_add(1)
+        };
+        (count, None)
+    };
+
+    state.telemetry.update_snapshot(&snapshot, snapshot_count);
+    state.telemetry.emit_snapshot_log(&snapshot);
+    log(&format!(
+        "saved snapshot ({}, revision {}, {} characters{})",
+        decision.reason,
+        store.revision,
+        snapshot
+            .pointer("/roster/characters")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        written_path
+            .as_ref()
+            .map(|path| format!(", {}", path.display()))
+            .unwrap_or_default()
+    ));
+    Ok(written_path)
+}
+
+async fn capture_worker(state: Arc<AppState>) {
+    let mut startup = true;
+    loop {
+        match capture_tick(&state, startup) {
+            Ok(_) => {}
+            Err(err) => log_error(&format!("snapshot capture failed: {err}")),
+        }
+        startup = false;
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(CAPTURE_TICK_SECONDS)) => {}
+            _ = state.capture_notify.notified() => {}
+            _ = state.shutdown.notified() => break,
+        }
+    }
 }
 
 async fn serve<F>(config: Config, shutdown: F) -> Result<(), String>
 where
     F: Future<Output = ()> + Send + 'static,
 {
+    let data: Arc<Mutex<TelemetryData>> = Arc::new(Mutex::new(TelemetryData::default()));
+    let history_enabled = config.history.enabled;
+    let dir = history_dir(&config);
+    if history_enabled {
+        if let Some(latest) = history::read_latest(&dir) {
+            let index = history::read_index(&dir);
+            let count = index.get("snapshotCount").and_then(Value::as_u64).unwrap_or(0);
+            let mut guard = data.lock().unwrap_or_else(|p| p.into_inner());
+            let ts = latest
+                .get("capturedAt")
+                .and_then(Value::as_str)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|d| d.timestamp());
+            let revision = latest.get("revision").and_then(Value::as_u64);
+            guard.snapshot = Some(latest);
+            guard.snapshot_count = count;
+            guard.last_snapshot_ts = ts;
+            guard.store_revision = revision;
+        }
+    }
+    if let Ok(store) = read_store(Path::new(&config.data_file)) {
+        data.lock().unwrap_or_else(|p| p.into_inner()).store_revision = Some(store.revision);
+    }
+
+    let telemetry = match telemetry::init(&config, data.clone()) {
+        Ok(telemetry) => telemetry,
+        Err(err) => {
+            log_error(&format!("OTLP disabled: {err}"));
+            let mut disabled_config = config.clone();
+            disabled_config.otlp.enabled = false;
+            telemetry::init(&disabled_config, data.clone()).unwrap_or_else(|_| unreachable!("disabled telemetry cannot fail"))
+        }
+    };
+    telemetry::set_global(telemetry.clone());
+    let worker_enabled = history_enabled || config.otlp.enabled;
     let state = Arc::new(AppState {
         config: config.clone(),
         store_lock: Mutex::new(()),
+        telemetry: telemetry.clone(),
+        capture_notify: Notify::new(),
+        shutdown: Notify::new(),
     });
-    let app = Router::new()
-        .route("/health", get(health))
-        .route("/api/v1/ping", get(ping))
-        .route("/api/v1/store", get(get_store).put(put_store))
-        .route("/api/v1/import", post(import_store))
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .with_state(state);
+    let worker = if worker_enabled {
+        Some(tokio::spawn(capture_worker(state.clone())))
+    } else {
+        None
+    };
+    let app = app_router(state.clone());
 
     let addr: SocketAddr = format!("{}:{}", config.bind, config.port)
         .parse()
@@ -581,12 +908,19 @@ where
         .await
         .map_err(|e| format!("Could not listen on {addr}: {e}"))?;
     log(&format!("listening on {addr}"));
-    axum::serve(listener, app)
+    let result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await
-        .map_err(|e| format!("Server stopped: {e}"))?;
-    log("stopped listening");
-    Ok(())
+        .map_err(|e| format!("Server stopped: {e}"));
+    state.shutdown.notify_one();
+    if let Some(worker) = worker {
+        let _ = worker.await;
+    }
+    if result.is_ok() {
+        log("stopped listening");
+    }
+    telemetry.shutdown();
+    result
 }
 
 fn print_help() {
@@ -594,46 +928,104 @@ fn print_help() {
     println!();
     println!("Commands:");
     println!("  init [--data-dir PATH] [--port PORT] [--bind IP]");
+    println!("       [--otlp-endpoint URL --otlp-instance-id ID --otlp-token-file PATH]");
+    println!("       [--otlp-disable]");
     println!("      Create or update config.json and connection.txt.");
+    println!("      OTLP options enable Grafana Cloud export; without them existing OTLP");
+    println!("      settings are kept. The token can also come from SUPPLE_OTLP_TOKEN.");
     println!("  show");
-    println!("      Print the connection URL and token.");
+    println!("      Print connection details, history URL/token and OTLP status.");
+    println!("  snapshot");
+    println!("      Capture a history snapshot now.");
+    println!("  otlp-check --endpoint URL --instance-id ID [--token-file PATH]");
+    println!("             [--metrics-only | --logs-only]");
+    println!("      Test Grafana Cloud OTLP connectivity and auth without saving anything.");
+    println!("      The token comes from --token-file, SUPPLE_OTLP_TOKEN or stdin.");
+    println!("  otlp-test");
+    println!("      Test OTLP using the saved config.json.");
+    println!("  otlp-info --field enabled|endpoint|instance");
+    println!("      Print one OTLP setting for the installer.");
     println!("  console");
     println!("      Run the HTTP host in this console window.");
     println!("  service");
     println!("      Run under the Windows service control manager.");
 }
 
-fn parse_init_args(args: &[String]) -> Result<(Option<PathBuf>, Option<u16>, Option<String>), String> {
-    let mut data_dir = None;
-    let mut port = None;
-    let mut bind = None;
+#[derive(Default)]
+struct InitArgs {
+    data_dir: Option<PathBuf>,
+    port: Option<u16>,
+    bind: Option<String>,
+    otlp_endpoint: Option<String>,
+    otlp_instance_id: Option<String>,
+    otlp_token_file: Option<PathBuf>,
+    otlp_disable: bool,
+}
+
+fn parse_init_args(args: &[String]) -> Result<InitArgs, String> {
+    let mut parsed = InitArgs::default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--data-dir" => {
                 i += 1;
                 let value = args.get(i).ok_or_else(|| "--data-dir needs a path".to_string())?;
-                data_dir = Some(PathBuf::from(value));
+                parsed.data_dir = Some(PathBuf::from(value));
             }
             "--port" => {
                 i += 1;
                 let value = args.get(i).ok_or_else(|| "--port needs a number".to_string())?;
-                port = Some(value.parse::<u16>().map_err(|_| "Port must be 1 to 65535.".to_string())?);
+                parsed.port = Some(value.parse::<u16>().map_err(|_| "Port must be 1 to 65535.".to_string())?);
             }
             "--bind" => {
                 i += 1;
                 let value = args.get(i).ok_or_else(|| "--bind needs an address".to_string())?;
-                bind = Some(value.clone());
+                parsed.bind = Some(value.clone());
             }
+            "--otlp-endpoint" => {
+                i += 1;
+                let value = args.get(i).ok_or_else(|| "--otlp-endpoint needs a URL".to_string())?;
+                parsed.otlp_endpoint = Some(value.trim().to_string());
+            }
+            "--otlp-instance-id" => {
+                i += 1;
+                let value = args.get(i).ok_or_else(|| "--otlp-instance-id needs a value".to_string())?;
+                parsed.otlp_instance_id = Some(value.trim().to_string());
+            }
+            "--otlp-token-file" => {
+                i += 1;
+                let value = args.get(i).ok_or_else(|| "--otlp-token-file needs a path".to_string())?;
+                parsed.otlp_token_file = Some(PathBuf::from(value));
+            }
+            "--otlp-disable" => parsed.otlp_disable = true,
             other => return Err(format!("Unknown option: {other}")),
         }
         i += 1;
     }
-    Ok((data_dir, port, bind))
+    Ok(parsed)
+}
+
+fn read_token_file(path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("Could not read token file {}: {e}", path.display()))?;
+    let token = text.trim().to_string();
+    if token.is_empty() {
+        return Err(format!("Token file {} is empty.", path.display()));
+    }
+    Ok(token)
+}
+
+fn resolve_otlp_token(token_file: Option<&Path>) -> Result<String, String> {
+    if let Some(path) = token_file {
+        return read_token_file(path);
+    }
+    match std::env::var("SUPPLE_OTLP_TOKEN") {
+        Ok(value) if !value.trim().is_empty() => Ok(value.trim().to_string()),
+        _ => Err("OTLP token is required: pass --otlp-token-file PATH or set SUPPLE_OTLP_TOKEN.".to_string()),
+    }
 }
 
 fn cmd_init(args: &[String]) {
-    let (data_dir, port, bind) = match parse_init_args(args) {
+    let parsed = match parse_init_args(args) {
         Ok(values) => values,
         Err(err) => {
             eprintln!("{err}");
@@ -642,17 +1034,59 @@ fn cmd_init(args: &[String]) {
     };
 
     let mut config = load_config().unwrap_or_else(|_| default_config());
-    if let Some(port) = port {
+    if let Some(port) = parsed.port {
         config.port = port;
     }
-    if let Some(bind) = bind {
+    if let Some(bind) = parsed.bind {
         config.bind = bind;
     }
-    if let Some(dir) = data_dir {
+    if let Some(dir) = parsed.data_dir {
         config.data_file = dir.join("companion-data.json").to_string_lossy().into_owned();
     }
     if config.token.trim().is_empty() {
         config.token = new_token();
+    }
+    if config.history.history_token.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        config.history.history_token = Some(new_token());
+    }
+
+    let has_otlp_args = parsed.otlp_endpoint.is_some() || parsed.otlp_instance_id.is_some() || parsed.otlp_token_file.is_some();
+    if parsed.otlp_disable && has_otlp_args {
+        eprintln!("--otlp-disable cannot be combined with OTLP endpoint, instance ID or token options.");
+        std::process::exit(2);
+    }
+    if parsed.otlp_disable {
+        config.otlp.enabled = false;
+    }
+    if has_otlp_args {
+        let endpoint = parsed
+            .otlp_endpoint
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "--otlp-endpoint is required when setting OTLP options.".to_string());
+        let instance_id = parsed
+            .otlp_instance_id
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "--otlp-instance-id is required when setting OTLP options.".to_string());
+        let token = resolve_otlp_token(parsed.otlp_token_file.as_deref());
+        match (endpoint, instance_id, token) {
+            (Ok(endpoint), Ok(instance_id), Ok(token)) => {
+                if !(endpoint.starts_with("https://") || endpoint.starts_with("http://")) {
+                    eprintln!("--otlp-endpoint must start with https:// or http://.");
+                    std::process::exit(2);
+                }
+                config.otlp.endpoint = endpoint;
+                config.otlp.instance_id = instance_id;
+                config.otlp.token = token;
+                config.otlp.enabled = true;
+                if config.otlp.metrics_interval_seconds == 0 {
+                    config.otlp.metrics_interval_seconds = DEFAULT_METRICS_INTERVAL_SECONDS;
+                }
+            }
+            (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
+                eprintln!("{err}");
+                std::process::exit(2);
+            }
+        }
     }
 
     if let Err(err) = save_config(&config) {
@@ -678,6 +1112,213 @@ fn cmd_show() {
         Err(err) => {
             eprintln!("{err}");
             std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_snapshot() {
+    let config = match load_config() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    if !config.history.enabled {
+        eprintln!("History is disabled in config.json.");
+        std::process::exit(1);
+    }
+    let dir = history_dir(&config);
+    let store = match read_store(Path::new(&config.data_file)) {
+        Ok(store) => store,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    let last = history::read_latest(&dir).as_ref().and_then(history::parse_last_snapshot);
+    let changed = last
+        .as_ref()
+        .map(|previous| previous.revision != store.revision)
+        .unwrap_or(store.document.is_some() || store.revision > 0);
+    let snapshot = history::build_snapshot(store.document.as_ref(), store.revision, "manual", changed, Utc::now());
+    let _lock = match history::acquire_lock(&dir) {
+        Ok(lock) => lock,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    match history::write_snapshot(&dir, &snapshot) {
+        Ok(path) => println!(
+            "Snapshot saved: {} ({}, revision {})",
+            path.display(),
+            snapshot["capturedAt"].as_str().unwrap_or(""),
+            store.revision
+        ),
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_otlp_check(args: &[String]) {
+    let mut endpoint: Option<String> = None;
+    let mut instance_id: Option<String> = None;
+    let mut token_file: Option<PathBuf> = None;
+    let mut metrics_only = false;
+    let mut logs_only = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--endpoint" => {
+                i += 1;
+                endpoint = args.get(i).cloned();
+            }
+            "--instance-id" => {
+                i += 1;
+                instance_id = args.get(i).cloned();
+            }
+            "--token-file" => {
+                i += 1;
+                token_file = args.get(i).map(PathBuf::from);
+            }
+            "--metrics-only" => metrics_only = true,
+            "--logs-only" => logs_only = true,
+            other => {
+                eprintln!("Unknown option: {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    if metrics_only && logs_only {
+        eprintln!("--metrics-only and --logs-only cannot be combined.");
+        std::process::exit(2);
+    }
+    let (Some(endpoint), Some(instance_id)) = (endpoint, instance_id) else {
+        eprintln!("Usage: supple-companion-host.exe otlp-check --endpoint URL --instance-id ID [--token-file PATH] [--metrics-only | --logs-only]");
+        std::process::exit(2);
+    };
+    let token = match token_file.as_deref() {
+        Some(path) => read_token_file(path),
+        None => match std::env::var("SUPPLE_OTLP_TOKEN") {
+            Ok(value) if !value.trim().is_empty() => Ok(value.trim().to_string()),
+            _ => {
+                let mut buffer = String::new();
+                match std::io::stdin().read_to_string(&mut buffer) {
+                    Ok(_) if !buffer.trim().is_empty() => Ok(buffer.trim().to_string()),
+                    _ => Err("No token provided (use --token-file, SUPPLE_OTLP_TOKEN or stdin).".to_string()),
+                }
+            }
+        },
+    };
+    let token = match token {
+        Ok(token) => token,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(2);
+        }
+    };
+    let outcomes = telemetry::probe(
+        endpoint.trim(),
+        instance_id.trim(),
+        &token,
+        !logs_only,
+        !metrics_only,
+    );
+    for outcome in &outcomes {
+        println!("{}", outcome.line());
+    }
+    if outcomes.iter().all(|outcome| outcome.ok) {
+        std::process::exit(0);
+    }
+    std::process::exit(1);
+}
+
+fn cmd_otlp_test() {
+    let config = match load_config() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    if !config.otlp.enabled {
+        eprintln!("OTLP is not enabled in config.json.");
+        std::process::exit(1);
+    }
+    if !config.otlp.metrics_enabled && !config.otlp.logs_enabled {
+        eprintln!("Both metricsEnabled and logsEnabled are false; nothing to test.");
+        std::process::exit(1);
+    }
+    if config.otlp.endpoint.trim().is_empty()
+        || config.otlp.instance_id.trim().is_empty()
+        || config.otlp.token.trim().is_empty()
+    {
+        eprintln!("OTLP config is incomplete (endpoint, instanceId and token are required).");
+        std::process::exit(1);
+    }
+    let outcomes = telemetry::probe(
+        config.otlp.endpoint.trim(),
+        config.otlp.instance_id.trim(),
+        config.otlp.token.trim(),
+        config.otlp.metrics_enabled,
+        config.otlp.logs_enabled,
+    );
+    for outcome in &outcomes {
+        println!("{}", outcome.line());
+    }
+    if outcomes.iter().all(|outcome| outcome.ok) {
+        std::process::exit(0);
+    }
+    std::process::exit(1);
+}
+
+fn cmd_otlp_info(args: &[String]) {
+    let mut field = "enabled".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--field" => {
+                i += 1;
+                field = args.get(i).cloned().unwrap_or_default();
+            }
+            other => {
+                eprintln!("Unknown option: {other}");
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+    let config = load_config().ok();
+    match field.as_str() {
+        "enabled" => println!(
+            "{}",
+            if config.as_ref().map(|c| c.otlp.enabled).unwrap_or(false) {
+                "1"
+            } else {
+                "0"
+            }
+        ),
+        "endpoint" => println!(
+            "{}",
+            config
+                .as_ref()
+                .map(|c| c.otlp.endpoint.trim().to_string())
+                .unwrap_or_default()
+        ),
+        "instance" => println!(
+            "{}",
+            config
+                .as_ref()
+                .map(|c| c.otlp.instance_id.trim().to_string())
+                .unwrap_or_default()
+        ),
+        other => {
+            eprintln!("Unknown field: {other}");
+            std::process::exit(2);
         }
     }
 }
@@ -838,6 +1479,10 @@ fn main() {
         Some("service") => service::run(),
         Some("init") => cmd_init(&args[1..]),
         Some("show") => cmd_show(),
+        Some("snapshot") => cmd_snapshot(),
+        Some("otlp-check") => cmd_otlp_check(&args[1..]),
+        Some("otlp-test") => cmd_otlp_test(),
+        Some("otlp-info") => cmd_otlp_info(&args[1..]),
         Some("console") | Some("run") => cmd_console(),
         Some("help") | Some("-h") | Some("--help") => print_help(),
         None => print_help(),
@@ -977,6 +1622,169 @@ mod tests {
         assert!(rotated_two.contains("entry-28"));
         assert!(rotated_two.contains("entry-31"));
         assert!(!dir.join("host.log.3").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn test_config(dir: &Path) -> Config {
+        Config {
+            bind: "127.0.0.1".to_string(),
+            port: 0,
+            data_file: dir.join("companion-data.json").to_string_lossy().into_owned(),
+            token: "main-token".to_string(),
+            history: HistoryConfig {
+                enabled: true,
+                dir: Some(dir.join("history").to_string_lossy().into_owned()),
+                change_interval_minutes: 60,
+                heartbeat_hours: 12,
+                history_token: Some("history-read-token".to_string()),
+            },
+            otlp: OtlpConfig::default(),
+        }
+    }
+
+    fn test_state(config: Config) -> Arc<AppState> {
+        let data = Arc::new(Mutex::new(TelemetryData::default()));
+        let telemetry = telemetry::init(&config, data).unwrap();
+        Arc::new(AppState {
+            config,
+            store_lock: Mutex::new(()),
+            telemetry,
+            capture_notify: Notify::new(),
+            shutdown: Notify::new(),
+        })
+    }
+
+    #[tokio::test]
+    async fn history_routes_enforce_tokens_and_serve_files() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let dir = test_dir("history-routes");
+        let state = test_state(test_config(&dir));
+        let app = app_router(state.clone());
+        let get = |uri: &str, token: Option<&str>| {
+            let mut builder = Request::builder().uri(uri).method("GET");
+            if let Some(token) = token {
+                builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            let request = builder.body(Body::empty()).unwrap();
+            app.clone().oneshot(request)
+        };
+
+        assert_eq!(get("/api/v1/history/index", None).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(get("/api/v1/history/index", Some("wrong")).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        let index = get("/api/v1/history/index", Some("main-token")).await.unwrap();
+        assert_eq!(index.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(index.into_body(), 1_000_000).await.unwrap();
+        let parsed: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(parsed["snapshotCount"], 0);
+        assert_eq!(get("/api/v1/history/latest", Some("history-read-token")).await.unwrap().status(), StatusCode::NOT_FOUND);
+
+        let store = StoreFile {
+            revision: 4,
+            updated_at: Some(now_iso()),
+            document: Some(json!({ "characters": [{ "id": "chr_1", "name": "A", "status": "created", "level": 12 }] })),
+        };
+        write_store_atomic(Path::new(&state.config.data_file), &store).unwrap();
+        let snapshot = history::build_snapshot(store.document.as_ref(), 4, "manual", true, Utc::now());
+        history::write_snapshot(&history_dir(&state.config), &snapshot).unwrap();
+        let month = &snapshot["capturedAt"].as_str().unwrap()[..7];
+
+        let latest = get("/api/v1/history/latest", Some("history-read-token")).await.unwrap();
+        assert_eq!(latest.status(), StatusCode::OK);
+        let latest_body = axum::body::to_bytes(latest.into_body(), 1_000_000).await.unwrap();
+        let latest_json: Value = serde_json::from_slice(&latest_body).unwrap();
+        assert_eq!(latest_json["revision"], 4);
+
+        let month_response = get(&format!("/api/v1/history/months/{month}"), Some("history-read-token")).await.unwrap();
+        assert_eq!(month_response.status(), StatusCode::OK);
+        let month_body = axum::body::to_bytes(month_response.into_body(), 1_000_000).await.unwrap();
+        let month_json: Value = serde_json::from_slice(&month_body).unwrap();
+        assert_eq!(month_json.as_array().unwrap().len(), 1);
+        assert_eq!(get("/api/v1/history/months/1999-01", Some("main-token")).await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(get("/api/v1/history/months/not-a-month", Some("main-token")).await.unwrap().status(), StatusCode::NOT_FOUND);
+
+        // The read-only history token must not be able to write the store.
+        let put_request = Request::builder()
+            .uri("/api/v1/store")
+            .method("PUT")
+            .header(header::AUTHORIZATION, "Bearer history-read-token")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "baseRevision": 4, "document": { "characters": [] } }).to_string()))
+            .unwrap();
+        let put_response = app.clone().oneshot(put_request).await.unwrap();
+        assert_eq!(put_response.status(), StatusCode::UNAUTHORIZED);
+
+        let put_ok = Request::builder()
+            .uri("/api/v1/store")
+            .method("PUT")
+            .header(header::AUTHORIZATION, "Bearer main-token")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "baseRevision": 4, "document": { "characters": [] } }).to_string()))
+            .unwrap();
+        let put_ok_response = app.clone().oneshot(put_ok).await.unwrap();
+        assert_eq!(put_ok_response.status(), StatusCode::OK);
+        let put_body = axum::body::to_bytes(put_ok_response.into_body(), 1_000_000).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&put_body).unwrap()["revision"], 5);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_tick_writes_history_and_respects_intervals() {
+        let dir = test_dir("capture-tick");
+        std::env::set_var("SUPPLE_HOST_DIR", &dir);
+        let config = test_config(&dir);
+        let state = test_state(config.clone());
+        let store_path = Path::new(&config.data_file);
+        let snap_dir = history_dir(&config);
+
+        write_store_atomic(
+            store_path,
+            &StoreFile {
+                revision: 1,
+                updated_at: Some(now_iso()),
+                document: Some(json!({ "characters": [{ "id": "chr_1", "name": "A", "status": "created", "level": 10, "faction": "horde" }] })),
+            },
+        )
+        .unwrap();
+
+        // Startup with no history: captures immediately.
+        let first = capture_tick(&state, true).unwrap().expect("startup snapshot");
+        assert!(first.exists());
+        let latest = history::read_latest(&snap_dir).unwrap();
+        assert_eq!(latest["reason"], "startup");
+        assert_eq!(latest["revision"], 1);
+        assert_eq!(latest["changed"], true);
+        assert_eq!(latest["roster"]["created"], 1);
+        assert_eq!(history::read_index(&snap_dir)["snapshotCount"], 1);
+
+        // Unchanged shortly after: nothing.
+        assert!(capture_tick(&state, false).unwrap().is_none());
+
+        // Changed shortly after: wait for the hourly interval.
+        write_store_atomic(
+            store_path,
+            &StoreFile {
+                revision: 2,
+                updated_at: Some(now_iso()),
+                document: Some(json!({ "characters": [{ "id": "chr_1", "name": "A", "status": "created", "level": 11, "faction": "horde" }] })),
+            },
+        )
+        .unwrap();
+        assert!(capture_tick(&state, false).unwrap().is_none());
+
+        // Restart with a changed revision catches up immediately.
+        let catchup = capture_tick(&state, true).unwrap().expect("startup catch-up snapshot");
+        assert!(catchup.exists());
+        let latest = history::read_latest(&snap_dir).unwrap();
+        assert_eq!(latest["revision"], 2);
+        assert_eq!(latest["reason"], "startup");
+        assert_eq!(latest["roster"]["maxLevel"], 11);
+        assert_eq!(history::read_index(&snap_dir)["snapshotCount"], 2);
+
+        let _ = std::env::remove_var("SUPPLE_HOST_DIR");
         let _ = fs::remove_dir_all(&dir);
     }
 }
