@@ -6,7 +6,7 @@ The service listens for HTTP requests on a local network port, checks a bearer t
 
 ## Install
 
-Run `HostSuppleCompanion-Setup-0.2.2.exe` on the Windows host machine. Setup needs administrator rights.
+Run `HostSuppleCompanion-Setup-0.2.3.exe` on the Windows host machine. Setup needs administrator rights.
 
 Setup does these jobs:
 
@@ -49,11 +49,11 @@ The script prints `[OK]`, `[WARN]` and `[FAIL]` lines, shows recent host log lin
 }
 ```
 
-`companion-data.json` holds the shared app data. It is written through a temporary file and then renamed so a partial write cannot replace a good file.
+`companion-data.json` holds the shared app data. It is written through a temporary file and then renamed so a partial write cannot replace a good file. Before each replacement, the current file is copied to `backups\companion-data-YYYYMMDDTHHMMSSZ-rNNNNNNNNNN.json` in the same folder. The host keeps the 10 most recent backups. To restore one, stop the service, copy the backup over `companion-data.json`, then start the service.
 
 `connection.txt` lists the URL, token and file paths for the app setup screen.
 
-`host.log` records service start, stop, save and error events.
+`host.log` records service start, stop, save and error events. When the file reaches 1 MiB, the host rotates it to `host.log.1` and keeps up to two older files (`host.log.1` and `host.log.2`).
 
 `C:\Program Files\Supple Companion Host\Host_Checker.ps1` runs the connection checks described above.
 
@@ -89,7 +89,7 @@ All store routes need an `Authorization: Bearer <token>` header. The token comes
 Returns service status without the token.
 
 ```json
-{ "ok": true, "service": "Supple Companion Host", "version": "0.2.2" }
+{ "ok": true, "service": "Supple Companion Host", "version": "0.2.3" }
 ```
 
 ### `GET /api/v1/ping`

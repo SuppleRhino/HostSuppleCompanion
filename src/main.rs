@@ -23,6 +23,9 @@ const SERVICE_DISPLAY: &str = "Supple Companion Host";
 const DEFAULT_BIND: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 47832;
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+const BACKUP_KEEP: usize = 10;
+const LOG_MAX_BYTES: u64 = 1024 * 1024;
+const LOG_ROTATED_KEEP: usize = 2;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,15 +89,51 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn log(line: &str) {
-    let entry = format!("[{}] {}\n", now_iso(), line);
-    let path = log_path();
+fn rotated_log_path(path: &Path, index: usize) -> PathBuf {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("host.log");
+    path.with_file_name(format!("{name}.{index}"))
+}
+
+fn rotate_log(path: &Path, keep: usize) {
+    if keep == 0 {
+        let _ = fs::remove_file(path);
+        return;
+    }
+    let _ = fs::remove_file(rotated_log_path(path, keep));
+    for index in (1..keep).rev() {
+        let from = rotated_log_path(path, index);
+        let to = rotated_log_path(path, index + 1);
+        if from.exists() {
+            let _ = fs::rename(&from, &to);
+        }
+    }
+    if path.exists() {
+        let _ = fs::rename(path, rotated_log_path(path, 1));
+    }
+}
+
+fn append_log(path: &Path, entry: &str, max_bytes: u64, keep: usize) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(metadata) = fs::metadata(path) {
+        if metadata.len() > 0 && metadata.len() + entry.len() as u64 > max_bytes {
+            rotate_log(path, keep);
+        }
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = file.write_all(entry.as_bytes());
     }
+}
+
+fn log(line: &str) {
+    static LOG_LOCK: Mutex<()> = Mutex::new(());
+    let entry = format!("[{}] {}\n", now_iso(), line);
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    append_log(&log_path(), &entry, LOG_MAX_BYTES, LOG_ROTATED_KEEP);
 }
 
 fn new_token() -> String {
@@ -238,6 +277,58 @@ fn read_store(path: &Path) -> Result<StoreFile, String> {
     }
 }
 
+fn backups_dir(path: &Path) -> PathBuf {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups")
+}
+
+fn prune_backups(dir: &Path, prefix: &str, keep: usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().map(|kind| kind.is_file()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(prefix) && name.ends_with(".json"))
+        .collect();
+    names.sort();
+    let remove = names.len().saturating_sub(keep);
+    for name in names.into_iter().take(remove) {
+        let _ = fs::remove_file(dir.join(name));
+    }
+}
+
+fn backup_store_file(path: &Path) -> Result<(), String> {
+    let current = read_store(path)?;
+    let dir = backups_dir(path);
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create backup folder {}: {e}", dir.display()))?;
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("companion-data");
+    let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+    let base = format!("{stem}-{stamp}-r{:010}", current.revision);
+    let mut backup_path = dir.join(format!("{base}.json"));
+    let mut suffix = 1;
+    while backup_path.exists() {
+        backup_path = dir.join(format!("{base}-{suffix}.json"));
+        suffix += 1;
+    }
+    fs::copy(path, &backup_path).map_err(|e| {
+        format!(
+            "Could not back up {} to {}: {e}",
+            path.display(),
+            backup_path.display()
+        )
+    })?;
+    prune_backups(&dir, &format!("{stem}-"), BACKUP_KEEP);
+    Ok(())
+}
+
 fn write_store_atomic(path: &Path, store: &StoreFile) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
@@ -257,6 +348,12 @@ fn write_store_atomic(path: &Path, store: &StoreFile) -> Result<(), String> {
         .map_err(|e| format!("Could not flush {}: {e}", temp_path.display()))?;
     drop(file);
 
+    if path.exists() {
+        if let Err(err) = backup_store_file(path) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(err);
+        }
+    }
     if let Err(err) = fs::rename(&temp_path, path) {
         let _ = fs::remove_file(&temp_path);
         return Err(format!("Could not replace {}: {err}", path.display()));
@@ -807,6 +904,79 @@ mod tests {
         let loaded = read_store(&path).unwrap();
         assert_eq!(loaded.revision, 3);
         assert_eq!(loaded.document.unwrap()["characters"], json!([]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("supple-host-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn store_writes_keep_recent_backups() {
+        let dir = test_dir("backup-test");
+        let path = dir.join("companion-data.json");
+        for revision in 1..=14 {
+            let store = StoreFile {
+                revision,
+                updated_at: Some(now_iso()),
+                document: Some(json!({
+                    "characters": [{ "id": format!("chr_{revision}") }],
+                    "tombstones": []
+                })),
+            };
+            write_store_atomic(&path, &store).unwrap();
+        }
+
+        let backups = dir.join("backups");
+        let mut names: Vec<String> = fs::read_dir(&backups)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), BACKUP_KEEP);
+
+        let mut revisions: Vec<u64> = names
+            .iter()
+            .map(|name| {
+                let text = fs::read_to_string(backups.join(name)).unwrap();
+                let backup: StoreFile = serde_json::from_str(&text).unwrap();
+                backup.revision
+            })
+            .collect();
+        revisions.sort();
+        assert_eq!(revisions, (4..=13).collect::<Vec<_>>());
+
+        let newest = fs::read_to_string(backups.join(names.last().unwrap())).unwrap();
+        let newest: StoreFile = serde_json::from_str(&newest).unwrap();
+        assert_eq!(newest.document.unwrap()["characters"][0]["id"], "chr_13");
+        assert_eq!(read_store(&path).unwrap().revision, 14);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_rotates_and_keeps_recent_files() {
+        let dir = test_dir("log-test");
+        let path = dir.join("host.log");
+        for index in 0..40 {
+            let entry = format!("entry-{index:02}-padpadpadpadpadpadpadpadpadpadpadpad\n");
+            append_log(&path, &entry, 200, 2);
+        }
+
+        let active = fs::read_to_string(&path).unwrap();
+        let rotated_one = fs::read_to_string(dir.join("host.log.1")).unwrap();
+        let rotated_two = fs::read_to_string(dir.join("host.log.2")).unwrap();
+
+        assert!(fs::metadata(&path).unwrap().len() <= 200);
+        assert!(active.contains("entry-36"));
+        assert!(active.contains("entry-39"));
+        assert!(rotated_one.contains("entry-32"));
+        assert!(rotated_one.contains("entry-35"));
+        assert!(rotated_two.contains("entry-28"));
+        assert!(rotated_two.contains("entry-31"));
+        assert!(!dir.join("host.log.3").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }
