@@ -39,7 +39,7 @@
       }
     ]
   },
-  "description": "One-screen Supple Companion overview: roster, levels, gold and profession progress with Alliance blue, Horde red and Skyborne violet colour language.",
+  "description": "Faction-first Supple Companion overview. Alliance (blue) and Horde (red) are mirrored column by column: scorecards, class mix, favoured class, levels, gold, profession skill, checklist progress and character tables. Class visuals use WoW class colours.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -49,11 +49,11 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Characters",
-      "description": "Tracked characters: created (green) and planned (amber).",
+      "title": "Alliance",
+      "description": "Alliance scorecard: created characters, planned characters and total gold (gold + silver + copper converted to gold).",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 12,
         "x": 0,
         "y": 0
       },
@@ -68,7 +68,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(supple_roster_characters{status=\"created\"})",
+          "expr": "count(supple_character_info{faction=\"alliance\", status=\"created\"})",
           "instant": true,
           "range": false,
           "refId": "A",
@@ -80,11 +80,23 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(supple_roster_characters{status=\"planned\"})",
+          "expr": "count(supple_character_info{faction=\"alliance\", status=\"planned\"})",
           "instant": true,
           "range": false,
           "refId": "B",
           "legendFormat": "Planned"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum(supple_character_currency_copper{faction=\"alliance\"}) / 10000",
+          "instant": true,
+          "range": false,
+          "refId": "C",
+          "legendFormat": "Gold"
         }
       ],
       "fieldConfig": {
@@ -96,7 +108,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "text",
+                "color": "#1D4ED8",
                 "value": null
               }
             ]
@@ -109,30 +121,16 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Created"
+              "options": "Gold"
             },
             "properties": [
               {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#73BF69"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Planned"
-            },
-            "properties": [
+                "id": "unit",
+                "value": "none"
+              },
               {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#FF9830"
-                }
+                "id": "decimals",
+                "value": 0
               }
             ]
           }
@@ -148,88 +146,22 @@
         },
         "orientation": "auto",
         "textMode": "value_and_name",
-        "colorMode": "value",
+        "colorMode": "background",
         "graphMode": "none",
         "justifyMode": "auto",
-        "wideLayout": true
+        "wideLayout": true,
+        "noValue": "No characters yet"
       },
       "pluginVersion": "11.6.0"
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Total gold",
-      "description": "Gold across every character (gold + silver + copper converted to gold). The sparkline shows the trend over time.",
+      "title": "Horde",
+      "description": "Horde scorecard: created characters, planned characters and total gold (gold + silver + copper converted to gold).",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 0
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_character_currency_copper) / 10000",
-          "instant": false,
-          "range": true,
-          "refId": "A",
-          "legendFormat": "Gold"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#F5C542",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "wideLayout": true,
-        "noValue": "No currency yet"
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Average level",
-      "description": "Mean level of created characters. The sparkline shows the trend over time.",
-      "gridPos": {
-        "h": 4,
-        "w": 6,
+        "w": 12,
         "x": 12,
         "y": 0
       },
@@ -244,98 +176,48 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "avg(supple_character_level)",
-          "instant": false,
-          "range": true,
+          "expr": "count(supple_character_info{faction=\"horde\", status=\"created\"})",
+          "instant": true,
+          "range": false,
           "refId": "A",
-          "legendFormat": "Avg level"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 1,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#5794F2",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
+          "legendFormat": "Created"
         },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "wideLayout": true,
-        "noValue": "No created characters yet"
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Last snapshot",
-      "description": "How long ago the host wrote the latest history snapshot. Snapshots run hourly on change and at least every 12 hours, so under 12h is healthy and over 14h is stale.",
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
-        "y": 0
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "time() - max(supple_history_last_snapshot_timestamp_seconds)",
+          "expr": "count(supple_character_info{faction=\"horde\", status=\"planned\"})",
           "instant": true,
           "range": false,
-          "refId": "A"
+          "refId": "B",
+          "legendFormat": "Planned"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum(supple_character_currency_copper{faction=\"horde\"}) / 10000",
+          "instant": true,
+          "range": false,
+          "refId": "C",
+          "legendFormat": "Gold"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "none",
           "decimals": 0,
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "#73BF69",
+                "color": "#B91C1C",
                 "value": null
-              },
-              {
-                "color": "#FF9830",
-                "value": 43200
-              },
-              {
-                "color": "#F2495C",
-                "value": 50400
               }
             ]
           },
@@ -343,7 +225,24 @@
             "mode": "thresholds"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Gold"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {
@@ -354,20 +253,20 @@
           "values": false
         },
         "orientation": "auto",
-        "textMode": "auto",
-        "colorMode": "value",
+        "textMode": "value_and_name",
+        "colorMode": "background",
         "graphMode": "none",
         "justifyMode": "auto",
         "wideLayout": true,
-        "noValue": "No snapshots yet"
+        "noValue": "No characters yet"
       },
       "pluginVersion": "11.6.0"
     },
     {
-      "id": 5,
+      "id": 3,
       "type": "piechart",
-      "title": "Characters by faction",
-      "description": "How the roster splits across Alliance (blue), Horde (red) and Skyborne (violet).",
+      "title": "Alliance class mix",
+      "description": "Character count per class in Alliance, coloured with WoW class colours.",
       "gridPos": {
         "h": 8,
         "w": 6,
@@ -385,35 +284,11 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(supple_roster_characters_by_faction{faction=\"alliance\"})",
+          "expr": "count by (class) (supple_character_info{faction=\"alliance\"})",
           "instant": true,
           "range": false,
           "refId": "A",
-          "legendFormat": "Alliance"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_roster_characters_by_faction{faction=\"horde\"})",
-          "instant": true,
-          "range": false,
-          "refId": "B",
-          "legendFormat": "Horde"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_roster_characters_by_faction{faction=\"skyborne\"})",
-          "instant": true,
-          "range": false,
-          "refId": "C",
-          "legendFormat": "Skyborne"
+          "legendFormat": "{{class}}"
         }
       ],
       "fieldConfig": {
@@ -438,14 +313,18 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Alliance"
+              "options": "warrior"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Warrior"
+              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#3B82F6"
+                  "fixedColor": "#C79C6E"
                 }
               }
             ]
@@ -453,14 +332,18 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Horde"
+              "options": "paladin"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Paladin"
+              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#EF4444"
+                  "fixedColor": "#F58CBA"
                 }
               }
             ]
@@ -468,14 +351,448 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Skyborne"
+              "options": "hunter"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Hunter"
+              },
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#A855F7"
+                  "fixedColor": "#ABD473"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rogue"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Rogue"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E8D44D"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "priest"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Priest"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5E7EB"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "shaman"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Shaman"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0070DE"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mage"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mage"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#69CCF0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warlock"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Warlock"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9482C9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "druid"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Druid"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF7D0A"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "pieType": "donut",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "values": [
+            "percent",
+            "value"
+          ]
+        },
+        "displayLabels": [
+          "percent"
+        ]
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Alliance favoured class",
+      "description": "Most played class in Alliance. The number is how many characters of that class the faction has.",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(topk(1, count by (class) (supple_character_info{faction=\"alliance\"})), \"class\", \"Warrior\", \"class\", \"warrior\"), \"class\", \"Paladin\", \"class\", \"paladin\"), \"class\", \"Hunter\", \"class\", \"hunter\"), \"class\", \"Rogue\", \"class\", \"rogue\"), \"class\", \"Priest\", \"class\", \"priest\"), \"class\", \"Shaman\", \"class\", \"shaman\"), \"class\", \"Mage\", \"class\", \"mage\"), \"class\", \"Warlock\", \"class\", \"warlock\"), \"class\", \"Druid\", \"class\", \"druid\")",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#1D4ED8",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "noValue": "No characters yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 4,
+      "type": "piechart",
+      "title": "Horde class mix",
+      "description": "Character count per class in Horde, coloured with WoW class colours.",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "count by (class) (supple_character_info{faction=\"horde\"})",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warrior"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Warrior"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#C79C6E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paladin"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paladin"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F58CBA"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hunter"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Hunter"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ABD473"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rogue"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Rogue"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E8D44D"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "priest"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Priest"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5E7EB"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "shaman"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Shaman"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0070DE"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mage"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mage"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#69CCF0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warlock"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Warlock"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9482C9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "druid"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Druid"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF7D0A"
                 }
               }
             ]
@@ -512,14 +829,81 @@
     },
     {
       "id": 6,
+      "type": "stat",
+      "title": "Horde favoured class",
+      "description": "Most played class in Horde. The number is how many characters of that class the faction has.",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(topk(1, count by (class) (supple_character_info{faction=\"horde\"})), \"class\", \"Warrior\", \"class\", \"warrior\"), \"class\", \"Paladin\", \"class\", \"paladin\"), \"class\", \"Hunter\", \"class\", \"hunter\"), \"class\", \"Rogue\", \"class\", \"rogue\"), \"class\", \"Priest\", \"class\", \"priest\"), \"class\", \"Shaman\", \"class\", \"shaman\"), \"class\", \"Mage\", \"class\", \"mage\"), \"class\", \"Warlock\", \"class\", \"warlock\"), \"class\", \"Druid\", \"class\", \"druid\")",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{class}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#B91C1C",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "wideLayout": true,
+        "noValue": "No characters yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 7,
       "type": "bargauge",
-      "title": "Character levels",
-      "description": "Every created character's current level, coloured by faction: Alliance blue, Horde red, Skyborne violet. Bars run 0-60.",
+      "title": "Alliance levels",
+      "description": "Every Alliance character's current level (0-60).",
       "gridPos": {
         "h": 8,
         "w": 12,
-        "x": 6,
-        "y": 4
+        "x": 0,
+        "y": 12
       },
       "datasource": {
         "type": "prometheus",
@@ -536,31 +920,7 @@
           "instant": true,
           "range": false,
           "refId": "A",
-          "legendFormat": "Alliance"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "max by (character) (supple_character_level{faction=\"horde\"})",
-          "instant": true,
-          "range": false,
-          "refId": "B",
-          "legendFormat": "Horde"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "max by (character) (supple_character_level{faction=\"skyborne\"})",
-          "instant": true,
-          "range": false,
-          "refId": "C",
-          "legendFormat": "Skyborne"
+          "legendFormat": "{{character}}"
         }
       ],
       "fieldConfig": {
@@ -580,56 +940,11 @@
             ]
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "#1D4ED8"
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "A"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3B82F6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "B"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "C"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A855F7"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "reduceOptions": {
@@ -652,382 +967,10 @@
       "pluginVersion": "11.6.0"
     },
     {
-      "id": 7,
-      "type": "piechart",
-      "title": "Gold by faction",
-      "description": "Share of total gold held by each faction.",
-      "gridPos": {
-        "h": 8,
-        "w": 6,
-        "x": 18,
-        "y": 4
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_character_currency_copper{faction=\"alliance\"}) / 10000",
-          "instant": true,
-          "range": false,
-          "refId": "A",
-          "legendFormat": "Alliance"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_character_currency_copper{faction=\"horde\"}) / 10000",
-          "instant": true,
-          "range": false,
-          "refId": "B",
-          "legendFormat": "Horde"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum(supple_character_currency_copper{faction=\"skyborne\"}) / 10000",
-          "instant": true,
-          "range": false,
-          "refId": "C",
-          "legendFormat": "Skyborne"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Alliance"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3B82F6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Horde"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Skyborne"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A855F7"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "pieType": "donut",
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        },
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "values": [
-            "percent",
-            "value"
-          ]
-        },
-        "displayLabels": [
-          "percent"
-        ]
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
       "id": 8,
-      "type": "gauge",
-      "title": "Average level",
-      "description": "Mean level of created characters (0-60).",
-      "gridPos": {
-        "h": 8,
-        "w": 4,
-        "x": 0,
-        "y": 12
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "avg(supple_character_level)",
-          "instant": true,
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 1,
-          "min": 0,
-          "max": 60,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#F2495C",
-                "value": null
-              },
-              {
-                "color": "#FF9830",
-                "value": 20
-              },
-              {
-                "color": "#73BF69",
-                "value": 45
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "showThresholdLabels": false,
-        "showThresholdMarkers": true,
-        "sizing": "auto",
-        "minVizWidth": 75,
-        "minVizHeight": 75
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 9,
-      "type": "gauge",
-      "title": "Avg profession level",
-      "description": "Average profession skill rank across all characters and professions (0-300).",
-      "gridPos": {
-        "h": 8,
-        "w": 4,
-        "x": 4,
-        "y": 12
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "avg(supple_character_profession_skill)",
-          "instant": true,
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "min": 0,
-          "max": 300,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#F2495C",
-                "value": null
-              },
-              {
-                "color": "#FF9830",
-                "value": 75
-              },
-              {
-                "color": "#73BF69",
-                "value": 150
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "showThresholdLabels": false,
-        "showThresholdMarkers": true,
-        "sizing": "auto",
-        "minVizWidth": 75,
-        "minVizHeight": 75
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 10,
-      "type": "gauge",
-      "title": "Checklist completion",
-      "description": "Checklist items done divided by total checklist items across created characters.",
-      "gridPos": {
-        "h": 8,
-        "w": 4,
-        "x": 8,
-        "y": 12
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "(100 * sum(supple_character_checklist_done) / sum(supple_character_checklist_total)) or vector(0)",
-          "instant": true,
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 0,
-          "min": 0,
-          "max": 100,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#F2495C",
-                "value": null
-              },
-              {
-                "color": "#FF9830",
-                "value": 25
-              },
-              {
-                "color": "#73BF69",
-                "value": 75
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "auto",
-        "showThresholdLabels": false,
-        "showThresholdMarkers": true,
-        "sizing": "auto",
-        "minVizWidth": 75,
-        "minVizHeight": 75
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 11,
       "type": "bargauge",
-      "title": "Gold by character",
-      "description": "Gold per character, coloured by faction.",
+      "title": "Horde levels",
+      "description": "Every Horde character's current level (0-60).",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1045,42 +988,19 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum by (character) (supple_character_currency_copper{faction=\"alliance\"}) / 10000",
+          "expr": "max by (character) (supple_character_level{faction=\"horde\"})",
           "instant": true,
           "range": false,
           "refId": "A",
-          "legendFormat": "Alliance"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum by (character) (supple_character_currency_copper{faction=\"horde\"}) / 10000",
-          "instant": true,
-          "range": false,
-          "refId": "B",
-          "legendFormat": "Horde"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum by (character) (supple_character_currency_copper{faction=\"skyborne\"}) / 10000",
-          "instant": true,
-          "range": false,
-          "refId": "C",
-          "legendFormat": "Skyborne"
+          "legendFormat": "{{character}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "none",
           "decimals": 0,
-          "min": 0,
+          "min": 1,
+          "max": 60,
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
@@ -1092,56 +1012,11 @@
             ]
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "#B91C1C"
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "A"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3B82F6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "B"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "C"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A855F7"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "reduceOptions": {
@@ -1164,7 +1039,779 @@
       "pluginVersion": "11.6.0"
     },
     {
+      "id": 9,
+      "type": "bargauge",
+      "title": "Alliance gold",
+      "description": "Gold per Alliance character (gold + silver + copper converted to gold).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (character) (supple_character_currency_copper{faction=\"alliance\"}) / 10000",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{character}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#1D4ED8"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No gold data yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Horde gold",
+      "description": "Gold per Horde character (gold + silver + copper converted to gold).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (character) (supple_character_currency_copper{faction=\"horde\"}) / 10000",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{character}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B91C1C"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No gold data yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 11,
+      "type": "bargauge",
+      "title": "Alliance average skill by profession",
+      "description": "Average skill rank per profession across Alliance characters (0-300).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "avg by (profession) (supple_character_profession_skill{faction=\"alliance\"})",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{profession}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "max": 300,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alchemy"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Alchemy"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "blacksmithing"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Blacksmithing"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "enchanting"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Enchanting"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engineering"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Engineering"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "leatherworking"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Leatherworking"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tailoring"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tailoring"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "herbalism"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Herbalism"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mining"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mining"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "skinning"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Skinning"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cooking"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Cooking"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fishing"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Fishing"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "first-aid"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "First Aid"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "archaeology"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Archaeology"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "defense"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Defense"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No profession data yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
       "id": 12,
+      "type": "bargauge",
+      "title": "Horde average skill by profession",
+      "description": "Average skill rank per profession across Horde characters (0-300).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "avg by (profession) (supple_character_profession_skill{faction=\"horde\"})",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{profession}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "max": 300,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "alchemy"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Alchemy"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "blacksmithing"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Blacksmithing"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "enchanting"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Enchanting"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "engineering"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Engineering"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "leatherworking"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Leatherworking"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tailoring"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tailoring"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "herbalism"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Herbalism"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mining"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mining"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "skinning"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Skinning"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cooking"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Cooking"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fishing"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Fishing"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "first-aid"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "First Aid"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "archaeology"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Archaeology"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "defense"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Defense"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No profession data yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 13,
+      "type": "bargauge",
+      "title": "Alliance checklist by character",
+      "description": "Checklist completion percent for each Alliance character.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 36
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (sum by (character) (supple_character_checklist_done{faction=\"alliance\"}) / sum by (character) (supple_character_checklist_total{faction=\"alliance\"}))",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{character}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#1D4ED8"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No checklist items yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 14,
+      "type": "bargauge",
+      "title": "Horde checklist by character",
+      "description": "Checklist completion percent for each Horde character.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 36
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (sum by (character) (supple_character_checklist_done{faction=\"horde\"}) / sum by (character) (supple_character_checklist_total{faction=\"horde\"}))",
+          "instant": true,
+          "range": false,
+          "refId": "A",
+          "legendFormat": "{{character}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "min": 0,
+          "max": 100,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B91C1C"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "minVizWidth": 8,
+        "minVizHeight": 16,
+        "maxVizHeight": 24,
+        "noValue": "No checklist items yet"
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 15,
       "type": "timeseries",
       "title": "Gold over time by faction",
       "description": "Stacked gold per faction across history snapshots. Starts filling from the first v0.3.0 export.",
@@ -1172,7 +1819,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 44
       },
       "datasource": {
         "type": "prometheus",
@@ -1268,45 +1915,45 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byFrameRefID",
-              "options": "A"
+              "id": "byName",
+              "options": "Alliance"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#3B82F6"
+                  "fixedColor": "#1D4ED8"
                 }
               }
             ]
           },
           {
             "matcher": {
-              "id": "byFrameRefID",
-              "options": "B"
+              "id": "byName",
+              "options": "Horde"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#EF4444"
+                  "fixedColor": "#B91C1C"
                 }
               }
             ]
           },
           {
             "matcher": {
-              "id": "byFrameRefID",
-              "options": "C"
+              "id": "byName",
+              "options": "Skyborne"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#A855F7"
+                  "fixedColor": "#7C3AED"
                 }
               }
             ]
@@ -1331,15 +1978,15 @@
       "pluginVersion": "11.6.0"
     },
     {
-      "id": 13,
+      "id": 16,
       "type": "timeseries",
-      "title": "Average level over time",
+      "title": "Average level over time by faction",
       "description": "Average character level per faction across history snapshots.",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 20
+        "y": 44
       },
       "datasource": {
         "type": "prometheus",
@@ -1437,301 +2084,15 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byFrameRefID",
-              "options": "A"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3B82F6"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "B"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#EF4444"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byFrameRefID",
-              "options": "C"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#A855F7"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 14,
-      "type": "bargauge",
-      "title": "Average skill by profession",
-      "description": "Average skill rank per profession across created characters (0-300).",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "avg by (profession) (supple_character_profession_skill)",
-          "instant": true,
-          "range": false,
-          "refId": "A",
-          "legendFormat": "{{profession}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "min": 0,
-          "max": 300,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "left",
-        "sizing": "auto",
-        "minVizWidth": 8,
-        "minVizHeight": 16,
-        "maxVizHeight": 24
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 15,
-      "type": "bargauge",
-      "title": "Checklist by character",
-      "description": "Checklist completion percent for each character.",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "100 * (sum by (character) (supple_character_checklist_done) / sum by (character) (supple_character_checklist_total))",
-          "instant": true,
-          "range": false,
-          "refId": "A",
-          "legendFormat": "{{character}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 0,
-          "min": 0,
-          "max": 100,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "palette-classic"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "left",
-        "sizing": "auto",
-        "minVizWidth": 8,
-        "minVizHeight": 16,
-        "maxVizHeight": 24
-      },
-      "pluginVersion": "11.6.0"
-    },
-    {
-      "id": 16,
-      "type": "timeseries",
-      "title": "Roster growth",
-      "description": "Created and planned characters over time.",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "editorMode": "code",
-          "expr": "sum by (status) (supple_roster_characters)",
-          "instant": false,
-          "range": true,
-          "refId": "A",
-          "legendFormat": "{{status}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 0,
-          "min": 0,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "stepAfter",
-            "barAlignment": 0,
-            "lineWidth": 2,
-            "fillOpacity": 25,
-            "gradientMode": "opacity",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "spanNulls": true,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "axisPlacement": "auto",
-            "axisLabel": "",
-            "axisColorMode": "text",
-            "axisBorderShow": false,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "axisCenteredZero": false,
-            "thresholdsStyle": {
-              "mode": "off"
-            },
-            "showPoints": "auto",
-            "pointSize": 5
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
               "id": "byName",
-              "options": "created"
+              "options": "Alliance"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#73BF69"
+                  "fixedColor": "#1D4ED8"
                 }
               }
             ]
@@ -1739,14 +2100,29 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "planned"
+              "options": "Horde"
             },
             "properties": [
               {
                 "id": "color",
                 "value": {
                   "mode": "fixed",
-                  "fixedColor": "#FF9830"
+                  "fixedColor": "#B91C1C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Skyborne"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7C3AED"
                 }
               }
             ]
@@ -1773,13 +2149,13 @@
     {
       "id": 17,
       "type": "table",
-      "title": "Characters",
-      "description": "All tracked characters with class, faction, role, level, average profession skill, checklist completion and gold. Planned characters have no level, skill, checklist or gold yet.",
+      "title": "Alliance characters",
+      "description": "Every Alliance character with class, role, level, average profession skill, checklist completion and gold.",
       "gridPos": {
         "h": 10,
-        "w": 24,
+        "w": 12,
         "x": 0,
-        "y": 36
+        "y": 52
       },
       "datasource": {
         "type": "prometheus",
@@ -1792,7 +2168,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "max by (character, class, faction, status, role) (supple_character_info)",
+          "expr": "max by (character, class, status, role) (supple_character_info{faction=\"alliance\"})",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -1803,7 +2179,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "max by (character) (supple_character_level)",
+          "expr": "max by (character) (supple_character_level{faction=\"alliance\"})",
           "instant": true,
           "range": false,
           "refId": "B"
@@ -1814,7 +2190,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "avg by (character) (supple_character_profession_skill)",
+          "expr": "avg by (character) (supple_character_profession_skill{faction=\"alliance\"})",
           "instant": true,
           "range": false,
           "refId": "C"
@@ -1825,7 +2201,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "100 * (sum by (character) (supple_character_checklist_done) / sum by (character) (supple_character_checklist_total))",
+          "expr": "100 * (sum by (character) (supple_character_checklist_done{faction=\"alliance\"}) / sum by (character) (supple_character_checklist_total{faction=\"alliance\"}))",
           "instant": true,
           "range": false,
           "refId": "D"
@@ -1836,7 +2212,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum by (character) (supple_character_currency_copper) / 10000",
+          "expr": "sum by (character) (supple_character_currency_copper{faction=\"alliance\"}) / 10000",
           "instant": true,
           "range": false,
           "refId": "E"
@@ -1866,9 +2242,8 @@
             "indexByName": {},
             "renameByName": {
               "character": "Character",
-              "status": "Status",
               "class": "Class",
-              "faction": "Faction",
+              "status": "Status",
               "role": "Role",
               "Value #B": "Level",
               "Value #C": "Avg profession",
@@ -1890,6 +2265,75 @@
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Class"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "warrior": {
+                        "text": "Warrior",
+                        "color": "#C79C6E",
+                        "index": 0
+                      },
+                      "paladin": {
+                        "text": "Paladin",
+                        "color": "#F58CBA",
+                        "index": 1
+                      },
+                      "hunter": {
+                        "text": "Hunter",
+                        "color": "#ABD473",
+                        "index": 2
+                      },
+                      "rogue": {
+                        "text": "Rogue",
+                        "color": "#E8D44D",
+                        "index": 3
+                      },
+                      "priest": {
+                        "text": "Priest",
+                        "color": "#E5E7EB",
+                        "index": 4
+                      },
+                      "shaman": {
+                        "text": "Shaman",
+                        "color": "#0070DE",
+                        "index": 5
+                      },
+                      "mage": {
+                        "text": "Mage",
+                        "color": "#69CCF0",
+                        "index": 6
+                      },
+                      "warlock": {
+                        "text": "Warlock",
+                        "color": "#9482C9",
+                        "index": 7
+                      },
+                      "druid": {
+                        "text": "Druid",
+                        "color": "#FF7D0A",
+                        "index": 8
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1927,7 +2371,311 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Faction"
+              "options": "Level"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "#73BF69",
+                      "value": 60
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg profession"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#F2495C",
+                      "value": null
+                    },
+                    {
+                      "color": "#FF9830",
+                      "value": 75
+                    },
+                    {
+                      "color": "#73BF69",
+                      "value": 150
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Checklist %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#F2495C",
+                      "value": null
+                    },
+                    {
+                      "color": "#FF9830",
+                      "value": 25
+                    },
+                    {
+                      "color": "#73BF69",
+                      "value": 75
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Gold"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#F5C542",
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Level"
+          }
+        ]
+      },
+      "pluginVersion": "11.6.0"
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Horde characters",
+      "description": "Every Horde character with class, role, level, average profession skill, checklist completion and gold.",
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 52
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "max by (character, class, status, role) (supple_character_info{faction=\"horde\"})",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "max by (character) (supple_character_level{faction=\"horde\"})",
+          "instant": true,
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "avg by (character) (supple_character_profession_skill{faction=\"horde\"})",
+          "instant": true,
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "100 * (sum by (character) (supple_character_checklist_done{faction=\"horde\"}) / sum by (character) (supple_character_checklist_total{faction=\"horde\"}))",
+          "instant": true,
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (character) (supple_character_currency_copper{faction=\"horde\"}) / 10000",
+          "instant": true,
+          "range": false,
+          "refId": "E"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "character",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "Time 5": true,
+              "Time 6": true,
+              "Value #A": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "character": "Character",
+              "class": "Class",
+              "status": "Status",
+              "role": "Role",
+              "Value #B": "Level",
+              "Value #C": "Avg profession",
+              "Value #D": "Checklist %",
+              "Value #E": "Gold"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Class"
             },
             "properties": [
               {
@@ -1936,20 +2684,84 @@
                   {
                     "type": "value",
                     "options": {
-                      "alliance": {
-                        "text": "Alliance",
-                        "color": "#3B82F6",
+                      "warrior": {
+                        "text": "Warrior",
+                        "color": "#C79C6E",
                         "index": 0
                       },
-                      "horde": {
-                        "text": "Horde",
-                        "color": "#EF4444",
+                      "paladin": {
+                        "text": "Paladin",
+                        "color": "#F58CBA",
                         "index": 1
                       },
-                      "skyborne": {
-                        "text": "Skyborne",
-                        "color": "#A855F7",
+                      "hunter": {
+                        "text": "Hunter",
+                        "color": "#ABD473",
                         "index": 2
+                      },
+                      "rogue": {
+                        "text": "Rogue",
+                        "color": "#E8D44D",
+                        "index": 3
+                      },
+                      "priest": {
+                        "text": "Priest",
+                        "color": "#E5E7EB",
+                        "index": 4
+                      },
+                      "shaman": {
+                        "text": "Shaman",
+                        "color": "#0070DE",
+                        "index": 5
+                      },
+                      "mage": {
+                        "text": "Mage",
+                        "color": "#69CCF0",
+                        "index": 6
+                      },
+                      "warlock": {
+                        "text": "Warlock",
+                        "color": "#9482C9",
+                        "index": 7
+                      },
+                      "druid": {
+                        "text": "Druid",
+                        "color": "#FF7D0A",
+                        "index": 8
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "created": {
+                        "text": "Created",
+                        "color": "#73BF69",
+                        "index": 0
+                      },
+                      "planned": {
+                        "text": "Planned",
+                        "color": "#FF9830",
+                        "index": 1
                       }
                     }
                   }
@@ -2196,6 +3008,6 @@
   "timezone": "browser",
   "title": "Supple Companion - Overview",
   "uid": "supple-companion-overview",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }

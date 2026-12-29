@@ -216,13 +216,16 @@ How OTLP maps into Loki on Grafana Cloud:
 
 ### C3. Import the dashboards
 
-One importable dashboard ships in `observability/dashboards/supple-companion-overview.json` (UID `supple-companion-overview`, title **Supple Companion - Overview**). It needs only the Prometheus data source (no Loki panels and no log noise) and is built as a one-screen visual overview:
+One importable dashboard ships in `observability/dashboards/supple-companion-overview.json` (UID `supple-companion-overview`, title **Supple Companion - Overview**). It needs only the Prometheus data source (no Loki panels and no log noise) and is laid out **faction-first**: Alliance (blue) and Horde (red) are mirrored column by column, with WoW class colours used in the class visuals.
 
-- **Hero row:** Characters (created/planned), Total gold with sparkline, Average level with sparkline, and Last snapshot age (green under 12h, amber 12-14h, red over 14h).
-- **Faction row:** Characters by faction donut, Character levels gradient bars coloured by faction (Alliance blue, Horde red, Skyborne violet), Gold by faction donut.
-- **Progress row:** radial gauges for Average level (0-60), Avg profession level (0-300) and Checklist completion %, plus Gold by character bars coloured by faction.
-- **Trends:** Gold over time by faction (stacked area) and Average level over time by faction.
-- **Details:** Average skill by profession bars, Checklist by character bars, Roster growth area, and a Characters table (character, status, class, faction, role, level, avg profession, checklist %, gold).
+- **Faction scorecards:** Alliance and Horde header cards with created characters, planned characters and total gold.
+- **Class data:** Alliance and Horde class-mix donuts (character count per class, in WoW class colours) and a **Favoured class** card per faction showing the most played class and how many characters it has.
+- **Levels:** separate Alliance and Horde gradient bar panels, one bar per character, 0-60.
+- **Gold:** separate Alliance and Horde gold-per-character bar panels, plus a stacked Gold over time by faction area chart.
+- **Professions:** separate Alliance and Horde average skill by profession bars (0-300).
+- **Checklists:** separate Alliance and Horde checklist completion % bars per character.
+- **Trends:** average level over time by faction.
+- **Tables:** separate Alliance and Horde character tables (character, class, status, role, level, average profession, checklist %, gold), sorted by level.
 
 The dashboard is metrics-only, so it works with `logsEnabled: false`. The alert rule and Loki log queries in Part C2 remain optional extras.
 
